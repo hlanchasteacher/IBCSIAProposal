@@ -4,6 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>My IA Proposal — IB CS</title>
+<!-- Include jsPDF for PDF generation -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:wght@300;400;500&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;1,9..40,300&display=swap" rel="stylesheet">
 <style>
 :root {
@@ -741,7 +743,6 @@ button { font-family: 'Syne', sans-serif; font-size: 14px; font-weight: 700; pad
     <button class="btn-secondary" onclick="goTo(4)">← Back</button>
     <button class="btn-primary" id="submit-btn" onclick="goToRubric()" disabled>Next: Full Rubric →</button>
   </div>
-  <div id="plan-submit-status" style="font-family:'DM Mono',monospace;font-size:11px;text-align:right;margin-top:10px;min-height:16px;letter-spacing:0.04em;"></div>
 </div>
 
 
@@ -993,7 +994,13 @@ button { font-family: 'Syne', sans-serif; font-size: 14px; font-weight: 700; pad
   </div>
 
   <div class="proposal-output" id="proposalOutput"></div>
-  <div id="submit-status" style="font-family:'DM Mono',monospace;font-size:12px;text-align:center;margin-top:14px;min-height:18px;letter-spacing:0.04em;padding:10px 0;"></div>
+  
+  <div style="margin-top: 30px; text-align: center;">
+    <p style="font-family:'DM Mono', monospace; font-size: 13px; color: var(--muted); margin-bottom: 15px;">Your proposal is complete. Click below to download it as a PDF, ready to upload to ManageBac.</p>
+    <button class="btn-primary" onclick="downloadPDF()" style="font-size: 16px; padding: 15px 40px; width: 100%; max-width: 400px;">
+      📥 Download PDF for ManageBac
+    </button>
+  </div>
 
   <div class="btn-row" style="margin-top:16px;">
     <button class="btn-secondary" onclick="goTo(6)">← Revise</button>
@@ -1019,7 +1026,6 @@ let currentStep = 0;
 const TOTAL = 8;
 const unlocked = new Set([0]);
 const answered = {}; // qId -> bool
-const SHEETMONKEY = 'https://api.sheetmonkey.io/form/7eCkXfuYCoYeRDksudMG7B';
 
 const QUIZ = {
   0:  { correct:1, ok:"Correct — 2,000 words maximum. Code, comments, and diagrams don't count toward the limit. Your word count must appear on page 1.", no:"Not quite. The limit is 2,000 words — not counting code, comments, or diagrams." },
@@ -1382,7 +1388,7 @@ function checkStep5Fields() {
   if (!btn) return;
   if (dw >= 10 && tw >= 10) {
     btn.disabled = false;
-    if (status) { status.textContent = '✓ Ready — click Submit to send your proposal to your teacher.'; status.style.color = 'var(--good)'; }
+    if (status) { status.textContent = '✓ Ready — click Submit to review your proposal.'; status.style.color = 'var(--good)'; }
   } else {
     btn.disabled = true;
     const missing = [];
@@ -1557,43 +1563,106 @@ function buildProposal() {
     ${fbHTML}
   `;
 
-  submitToSheet({ studentName, studentClass, score, maxScore, problem, client, users, solution,
-    criteria: criteria.join(' | '), chips, tech, ctxReason, decomp, timeline });
-
   goTo(7);
 }
 
-// ── SheetMonkey submission ─────────────────────────────────────
-async function submitToSheet(data) {
-  const statusEl = document.getElementById('submit-status');
-  if (statusEl) { statusEl.textContent = '⏳ Sending to your teacher…'; statusEl.style.color = 'var(--accent3)'; }
-  try {
-    const res = await fetch(SHEETMONKEY, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        'Student Name':               data.studentName,
-        'Class':                      data.studentClass,
-        'Proposal Score':             data.score + '/' + data.maxScore,
-        'Problem Scenario':           data.problem,
-        'Client':                     data.client,
-        'End Users':                  data.users,
-        'Proposed Solution':          data.solution,
-        'Success Criteria':           data.criteria,
-        'Context Areas':              data.chips,
-        'Technology Stack':           data.tech,
-        'Context Justification':      data.ctxReason,
-        'Component Decomposition':    data.decomp,
-        'Development Timeline':       data.timeline,
-        'Submitted At':               new Date().toLocaleString(),
-      }),
-    });
-    if (res.ok) {
-      if (statusEl) { statusEl.textContent = '✓ Proposal sent to your teacher successfully.'; statusEl.style.color = 'var(--good)'; }
-    } else { throw new Error(res.status); }
-  } catch(e) {
-    if (statusEl) { statusEl.textContent = '⚠️ Auto-send failed — copy the text below and email it to your teacher.'; statusEl.style.color = 'var(--warn)'; }
+// ── PDF Generator ──────────────────────────────────────────────
+function downloadPDF() {
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF();
+  
+  const margin = 20;
+  const pageWidth = doc.internal.pageSize.width;
+  const pageHeight = doc.internal.pageSize.height;
+  const maxLineWidth = pageWidth - (margin * 2);
+  let y = 25; 
+  const lineHeight = 6;
+
+  // Helper for text and auto-page-breaking
+  function addText(text, fontSize, isBold = false, color = [0, 0, 0], spacingAfter = 4) {
+    doc.setFontSize(fontSize);
+    doc.setFont("helvetica", isBold ? "bold" : "normal");
+    doc.setTextColor(color[0], color[1], color[2]);
+    
+    const splitText = doc.splitTextToSize(text, maxLineWidth);
+    
+    for (let i = 0; i < splitText.length; i++) {
+      if (y > pageHeight - 20) {
+        doc.addPage();
+        y = 25;
+      }
+      doc.text(splitText[i], margin, y);
+      y += lineHeight;
+    }
+    y += spacingAfter;
   }
+
+  const getVal = id => { const el = document.getElementById(id); return el ? el.value.trim() || '—' : '—'; };
+
+  // Header
+  addText("IB COMPUTER SCIENCE - INTERNAL ASSESSMENT", 16, true, [0, 86, 179], 8);
+  addText("IA PROPOSAL FORM", 14, true, [80, 80, 80], 10);
+  
+  addText("Student Name: " + getVal('studentName'), 11);
+  addText("Class / Group: " + getVal('studentClass'), 11);
+  addText("Date: " + new Date().toLocaleDateString(), 11, false, [0,0,0], 10);
+  
+  // Line separator
+  doc.setDrawColor(200, 200, 200);
+  doc.line(margin, y, pageWidth - margin, y);
+  y += 10;
+
+  // Section 1
+  addText("1. PROBLEM SCENARIO", 12, true, [40, 167, 69]);
+  addText(getVal('problem'), 11, false, [0,0,0], 8);
+  addText("Client: " + getVal('client'), 11);
+  addText("End Users: " + getVal('users'), 11, false, [0,0,0], 10);
+
+  // Section 2
+  addText("2. PROPOSED SOLUTION", 12, true, [40, 167, 69]);
+  addText(getVal('solution'), 11, false, [0,0,0], 10);
+
+  // Section 3
+  addText("3. SUCCESS CRITERIA", 12, true, [40, 167, 69]);
+  const criteria = getCriteria();
+  if (criteria.length === 0) {
+    addText("—", 11);
+  } else {
+    criteria.forEach((c, i) => addText(`SC${i+1}: ${c}`, 11));
+  }
+  y += 4;
+
+  // Section 4
+  addText("4. COMPUTATIONAL CONTEXT", 12, true, [40, 167, 69]);
+  addText("Area(s): " + (Array.from(selectedChips).join(', ') || '—'), 11);
+  addText("Technology Stack: " + getVal('techStack'), 11);
+  y += 2;
+  addText(getVal('contextReason'), 11, false, [0,0,0], 10);
+
+  // Section 5
+  addText("5. COMPONENT DECOMPOSITION (Criterion B)", 12, true, [40, 167, 69]);
+  addText(getVal('decomposition'), 11, false, [0,0,0], 10);
+
+  // Section 6
+  addText("6. DEVELOPMENT TIMELINE (Criterion B)", 12, true, [40, 167, 69]);
+  addText(getVal('timeline'), 11, false, [0,0,0], 10);
+
+  // Declaration
+  if (y > pageHeight - 50) { doc.addPage(); y = 25; }
+  doc.setDrawColor(200, 200, 200);
+  doc.line(margin, y, pageWidth - margin, y);
+  y += 10;
+  addText("STUDENT DECLARATION", 12, true, [0,0,0]);
+  addText("I confirm that this proposal outlines an individual investigation. I understand the requirements regarding academic integrity and the rules surrounding collaboration vs. collusion.", 10, false, [80,80,80], 15);
+  
+  doc.line(margin, y, margin + 60, y);
+  doc.line(pageWidth - margin - 60, y, pageWidth - margin, y);
+  y += 4;
+  addText("Signature", 9, false, [100,100,100]);
+  doc.text("Date", pageWidth - margin - 60, y);
+
+  // Save file
+  doc.save('IB_CS_IA_Proposal.pdf');
 }
 
 function copyProposal() {
